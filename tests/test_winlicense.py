@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 import os
+import re
 import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -136,6 +137,23 @@ def test_update_info_in_config(admin):
     assert "update" not in TestClient(app).get("/api/agent/v1/config", headers=h).json()
 
 
+def _test_key(tmp_path):
+    """RSA-Testschlüssel mit openssl: (Modulus als int, sign(data) → Base64-Signatur)."""
+    import base64
+    import subprocess
+    key = tmp_path / "test-signing.pem"
+    subprocess.run(["openssl", "genrsa", "-out", str(key), "2048"], check=True, capture_output=True)
+    mod = subprocess.run(["openssl", "rsa", "-in", str(key), "-noout", "-modulus"], check=True,
+                         capture_output=True, text=True).stdout.strip().split("=", 1)[1]
+
+    def sign(data: bytes) -> str:
+        src = tmp_path / "data.bin"
+        src.write_bytes(data)
+        out = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), str(src)], check=True, capture_output=True).stdout
+        return base64.b64encode(out).decode()
+    return int(mod, 16), sign
+
+
 def test_python_agent_self_update(tmp_path, monkeypatch):
     installed = tmp_path / "itdoku-agent"
     shutil.copy(ROOT / "app/agent/itdoku-agent.py", installed)
@@ -167,9 +185,57 @@ def test_python_agent_self_update(tmp_path, monkeypatch):
         assert installed.read_bytes() != new
         assert m.self_update(conf, {**info, "version": "0.1"}, True) is False  # nicht neuer
         info["sha256"] = hashlib.sha256(new).hexdigest()
-        assert m.self_update(conf, info, True) is True
+        assert m.self_update(conf, info, True) is False  # Prüfsumme stimmt, aber keine Signatur
+        assert installed.read_bytes() != new
+        assert m.self_update(conf, {**info, "sig": "AAAA"}, True) is False  # Unsinn als Signatur
+        # mit Testschlüssel signiert (im Agent steckt sonst der Release-Schlüssel)
+        n, sign = _test_key(tmp_path)
+        monkeypatch.setattr(m, "UPDATE_KEY_N", n)
+        assert m.self_update(conf, {**info, "sig": sign(new + b"x")}, True) is False  # Signatur zu anderen Daten
+        assert m.self_update(conf, {**info, "sig": sign(new)}, True) is True
         assert installed.read_bytes() == new
         monkeypatch.setattr(m, "BIN", str(tmp_path / "anderswo"))
         assert m.self_update(conf, info, True) is False  # nur die installierte Datei
     finally:
         srv.shutdown()
+
+
+def test_agent_signature_check(tmp_path):
+    """verify_update: nur eine Signatur über genau diese Daten mit genau diesem Schlüssel zählt."""
+    from importlib.machinery import SourceFileLoader
+    spec = importlib.util.spec_from_loader("ag_sig", SourceFileLoader("ag_sig", str(ROOT / "app/agent/itdoku-agent.py")))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    n, sign = _test_key(tmp_path)
+    sig = sign(b"hallo")
+    assert m.verify_update(b"hallo", sig, n=n)
+    assert not m.verify_update(b"hallO", sig, n=n)
+    assert not m.verify_update(b"hallo", sig)          # eingebauter Release-Schlüssel ist ein anderer
+    assert not m.verify_update(b"hallo", "", n=n)
+    assert not m.verify_update(b"hallo", "kein base64!", n=n)
+    assert m.UPDATE_KEY_N.bit_length() == 3072
+
+
+def test_signature_in_update_info(tmp_path, monkeypatch):
+    """Liegt beim Paket eine .sig-Datei, bekommt der Agent sie mit der Update-Info."""
+    from app.routers import agents as r
+    monkeypatch.setattr(r, "AGENT_DIR", tmp_path)
+    for name in r.SCRIPTS:
+        shutil.copy(ROOT / "app/agent" / name, tmp_path / name)
+    assert all("sig" not in v for v in r.script_versions().values())
+    (tmp_path / "itdoku-agent.py.sig").write_text("QUJD\n")
+    assert r.script_versions()["itdoku-agent.py"]["sig"] == "QUJD"
+
+
+def test_powershell_agent_checks_signature():
+    ps = (ROOT / "app/agent/itdoku-agent.ps1").read_text(encoding="utf-8-sig")
+    assert "Test-UpdateSignature" in ps and "$($info.sig)" in ps
+    mod = re.search(r"^\$UpdateKeyModulus = '([A-Za-z0-9+/=]+)'", ps, re.M).group(1)
+    py = (ROOT / "app/agent/itdoku-agent.py").read_text()
+    from importlib.machinery import SourceFileLoader
+    spec = importlib.util.spec_from_loader("ag_sig2", SourceFileLoader("ag_sig2", str(ROOT / "app/agent/itdoku-agent.py")))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    import base64
+    assert int.from_bytes(base64.b64decode(mod), "big") == m.UPDATE_KEY_N  # beide Agents prüfen gegen denselben Schlüssel
+    assert py

@@ -32,7 +32,44 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "1.4"
+VERSION = "1.5"
+
+# Öffentlicher Schlüssel (RSA-3072), mit dem die Releases der IT-Dokumentation den Agent signieren.
+# Ein Selbstupdate wird nur übernommen, wenn die Signatur dazu passt – auch über --insecure oder http.
+UPDATE_KEY_N = int(
+    "90387b78d1be54fc7bf3ed831b876ecd421131e267035381fe9481cee2375c3d68c1eeef2579cb313328a731f2a960f0"
+    "01fb71da7b3023f30d4584a18c09c544fc98d05abb8ae5f9320f80d6f5e1c4a76a0d3378917c88165f2b4f205c75f1e5"
+    "14d8ffd96cf057f476459be508dcad7b81f0b6131bb590be3ef2c871316e9e640548180c0416f85632bca767c3239db2"
+    "fc4a992ceee7f7bf241a63d649407abcbec8e9ec6e22c828cc395dbaa8da39a19bc52550b78d418cfb7c9dd8fa706e6d"
+    "25cbca8049ecd7c4ef3d949d844b1b571e66aa5c3d79132230bded5180d41a876ad83dc92e8fdd0ece61ec50c281cf62"
+    "510fdff1e8d0009f8ee6597f64f070efbbd9fd8fe2ffc4a94eab043e969a3fa4eb0a54de43460cb072112304b1e29319"
+    "07b7ff7915f85e062724485e94d8e6e384c6f4bd707ef6b985a40958758f6f2fef58d875db24dbde79c05feece58bc01"
+    "0b95146708455180a619b8a1955ffe993bc4f7a700032743e3c7d3690f97e9c68a637dda47e919e4653719ee58666415", 16)
+UPDATE_KEY_E = 65537
+_SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
+
+
+def verify_update(data, sig_b64, n=None, e=None):
+    """RSA-Signatur (PKCS#1 v1.5, SHA-256) einer neuen Agent-Version prüfen – nur Standardbibliothek."""
+    import base64
+    import hashlib
+    import hmac
+    n = n or UPDATE_KEY_N
+    e = e or UPDATE_KEY_E
+    try:
+        sig = base64.b64decode(sig_b64 or "", validate=True)
+    except (ValueError, TypeError):
+        return False
+    k = (n.bit_length() + 7) // 8
+    if len(sig) != k:
+        return False
+    s = int.from_bytes(sig, "big")
+    if s >= n:
+        return False
+    em = pow(s, e, n).to_bytes(k, "big")
+    t = _SHA256_PREFIX + hashlib.sha256(data).digest()
+    expected = b"\x00\x01" + b"\xff" * (k - len(t) - 3) + b"\x00" + t
+    return hmac.compare_digest(em, expected)
 IS_MAC = sys.platform == "darwin"
 IS_SYNO = os.path.exists("/etc.defaults/VERSION") and os.path.isdir("/usr/syno")
 SYNO_DIR = "/usr/local/itdoku-agent"
@@ -772,7 +809,7 @@ def _ver(v):
 
 
 def self_update(conf, info, quiet):
-    """Neuere Version von der eigenen IT-Dokumentation holen (Prüfsumme aus der Nachfrage), nur die installierte Datei."""
+    """Neuere Version von der eigenen IT-Dokumentation holen – nur mit gültiger Signatur (Release-Schlüssel), nur die installierte Datei."""
     import hashlib
     if not info or _ver(info.get("version")) <= _ver(VERSION):
         return False
@@ -793,6 +830,9 @@ def self_update(conf, info, quiet):
         return False
     if hashlib.sha256(data).hexdigest() != info.get("sha256") or b"itdoku-agent" not in data:
         print("Update verworfen: Prüfsumme passt nicht.", file=sys.stderr)
+        return False
+    if not verify_update(data, info.get("sig")):
+        print("Update verworfen: Signatur fehlt oder passt nicht.", file=sys.stderr)
         return False
     tmp = BIN + ".new"
     with open(tmp, "wb") as f:

@@ -13,11 +13,11 @@ if [ ! -f "${CONFIG}" ]; then
         echo "# IT-Dokumentation – Einstellungen. Nach Änderungen das Paket neu starten."
         echo "# Den Port besser in der App ändern (Verwaltung → System) – dann startet sie selbst neu."
         echo "ITD_PORT=${PORT}"
+        echo "ITD_HOST=127.0.0.1   # 0.0.0.0 = auch direkt im Netzwerk erreichbar (in der App: Verwaltung → System)"
         echo "ITD_PUBLIC_URL=\"\""
         echo "ITD_ROOT_PATH=\"\""
         echo "ITD_COOKIE_SECURE=0"
         echo "ITD_TIMEZONE=\"Europe/Berlin\""
-        echo "# ITD_HOST=127.0.0.1   # nur über die NAS selbst erreichbar (DSM-Fenster, DSM-Reverse-Proxy) – dann keine Agenten im LAN"
         echo "# ITD_DSM_PORTS=5080   # falls DSM auf anderen Ports als 5000/5001 läuft (für die DSM-Passwortprüfung)"
     } > "${CONFIG}"
 elif [ -n "${wizard_port:-}" ]; then

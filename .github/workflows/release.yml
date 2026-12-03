@@ -48,6 +48,9 @@ jobs:
 
       - name: SPK bauen
         if: env.NUR_FEED != '1'
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
+          REQUIRE_AGENT_SIGNATURE: "1"
         run: |
           ./synology/build_spk.sh
           cd dist

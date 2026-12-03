@@ -34,7 +34,10 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
   $machine = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
   if ($machine) { $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$machine" }
 }
-$AgentVersion = '1.4'
+$AgentVersion = '1.5'
+# Öffentlicher Schlüssel (RSA-3072, Modulus Base64), mit dem die Releases der IT-Dokumentation den Agent signieren.
+# Ein Selbstupdate wird nur übernommen, wenn die Signatur dazu passt – auch mit -Insecure.
+$UpdateKeyModulus = 'kDh7eNG+VPx78+2DG4duzUIRMeJnA1OB/pSBzuI3XD1owe7vJXnLMTMopzHyqWDwAftx2nswI/MNRYShjAnFRPyY0Fq7iuX5Mg+A1vXhxKdqDTN4kXyIFl8rTyBcdfHlFNj/2WzwV/R2RZvlCNyte4HwthMbtZC+PvLIcTFunmQFSBgMBBb4VjK8p2fDI52y/EqZLO7n978kGmPWSUB6vL7I6exuIsgozDlduqjaOaGbxSVQt41BjPt8ndj6cG5tJcvKgEns18TvPZSdhEsbVx5mqlw9eRMiML3tUYDUGodq2D3JLo/dDs5h7FDCgc9iUQ/f8ejQAJ+O5ll/ZPBw77vZ/Y/i/8SpTqsEPpaaP6TrClTeQ0YMsHIRIwSx4pMZB7f/eRX4XgYnJEhelNjm44TG9L1wfva5haQJWHWPby/vWNh12yTb3nnAX+7OWLwBC5UUZwhFUYCmGbihlV/+mTvE96cAAydD48fTaQ+X6caKY33aR+kZ5GU3Ge5YZmQV'
 $Dir = Join-Path $env:ProgramData 'ITDoku'
 $ConfFile = Join-Path $Dir 'config.json'
 $ScriptFile = Join-Path $Dir 'itdoku-agent.ps1'
@@ -307,8 +310,31 @@ function Get-AgentConfig($Conf) {
   try { return Invoke-RestMethod @p } catch { return $null }
 }
 
+function Test-UpdateSignature([byte[]]$Data, [string]$Sig) {
+  # RSA-Signatur (PKCS#1 v1.5, SHA-256) einer neuen Agent-Version prüfen
+  if (-not $Sig) { return $false }
+  try {
+    $p = New-Object System.Security.Cryptography.RSAParameters
+    $p.Modulus = [Convert]::FromBase64String($UpdateKeyModulus)
+    $p.Exponent = [Convert]::FromBase64String('AQAB')
+    $s = [Convert]::FromBase64String($Sig)
+    try {
+      # .NET 4.6+ und PowerShell 7
+      $rsa = [System.Security.Cryptography.RSA]::Create()
+      $rsa.ImportParameters($p)
+      return [bool]$rsa.VerifyData($Data, $s, [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+                                   [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    } catch [System.Management.Automation.MethodException] {
+      # ältere .NET-Versionen
+      $csp = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+      $csp.ImportParameters($p)
+      return [bool]$csp.VerifyData($Data, 'SHA256', $s)
+    }
+  } catch { return $false }
+}
+
 function Update-Self($Conf, $Cfg) {
-  # Neuere Version nur von der eigenen IT-Dokumentation, nur mit passender SHA-256-Prüfsumme, nur die installierte Datei
+  # Neuere Version nur von der eigenen IT-Dokumentation, nur mit gültiger Signatur (Release-Schlüssel), nur die installierte Datei
   $info = $null
   if ($Cfg -and $Cfg.update) { $info = $Cfg.update.'itdoku-agent.ps1' }
   if (-not $info -or -not $info.version) { return }
@@ -322,6 +348,11 @@ function Update-Self($Conf, $Cfg) {
   if ($hash -ne "$($info.sha256)".ToLower()) {
     Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
     Write-Warning 'Update verworfen: Prüfsumme passt nicht.'
+    return
+  }
+  if (-not (Test-UpdateSignature ([IO.File]::ReadAllBytes($tmp)) "$($info.sig)")) {
+    Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
+    Write-Warning 'Update verworfen: Signatur fehlt oder passt nicht.'
     return
   }
   Move-Item -Path $tmp -Destination $ScriptFile -Force

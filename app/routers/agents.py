@@ -123,6 +123,9 @@ def script_versions() -> dict:
         data = (AGENT_DIR / name).read_bytes()
         m = _re.search(rb'^VERSION = "([\d.]+)"', data, _re.M) or _re.search(rb"^\$AgentVersion = '([\d.]+)'", data, _re.M)
         out[name] = {"version": m.group(1).decode() if m else "", "sha256": hashlib.sha256(data).hexdigest(), "path": "/agent/" + name}
+        sig = AGENT_DIR / (name + ".sig")  # beim Release-Build signiert (synology/build_spk.sh)
+        if sig.exists():
+            out[name]["sig"] = sig.read_text(encoding="ascii").strip()
     return out
 
 

@@ -148,7 +148,7 @@ oder der Installation) – als Lizenz am Gerät, der Schlüssel verschlüsselt i
 Festplattentausch griffbereit. Bei digitalen Lizenzen (z. B. Upgrade von Windows 10) gibt es keinen eigenen
 Schlüssel; dort aktiviert sich eine Neuinstallation über die Hardware bzw. das Microsoft-Konto.
 
-**Selbstupdate:** Ab Agent 1.3 holen sich die Agenten neue Versionen selbst von der IT-Dokumentation (mit Prüfsumme).
+**Selbstupdate:** Ab Agent 1.3 holen sich die Agenten neue Versionen selbst von der IT-Dokumentation. Ab Agent 1.5 nur noch mit gültiger **Signatur** des Releases (RSA-3072, der öffentliche Schlüssel steckt im Agent) – auch mit `--insecure`/`-Insecure` oder über `http://` kann niemand im Netz ein fremdes „Update“ unterschieben.
 
 **Synology als Agent:** Auch eine entfernte Synology kann Agent sein (per SSH einrichten, Zeitplan im DSM-Aufgabenplaner –
 den genauen Eintrag zeigt der Einrichtungsbefehl). Sie meldet Modell, Seriennummer, DSM-Version, Volumes und Pakete.

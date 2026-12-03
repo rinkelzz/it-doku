@@ -67,6 +67,25 @@ find "$PKG/lib" -name "__pycache__" -type d -prune -exec rm -rf {} +
 echo "==> Anwendung"
 cp -r "$ROOT/app" "$PKG/app"
 find "$PKG/app" -name "__pycache__" -type d -prune -exec rm -rf {} +
+
+# Agent-Skripte signieren (RSA, PKCS#1 v1.5, SHA-256) – die Agents übernehmen ein Selbstupdate nur mit gültiger
+# Signatur. Der private Schlüssel kommt aus dem GitHub-Secret AGENT_SIGNING_KEY und liegt nie im Repo.
+if [ -n "${AGENT_SIGNING_KEY:-}" ]; then
+    echo "==> Agents signieren"
+    KEYF="$WORK/agent-signing.pem"
+    (umask 077; printf '%s\n' "$AGENT_SIGNING_KEY" > "$KEYF")
+    for A in "$PKG"/app/agent/itdoku-agent.py "$PKG"/app/agent/itdoku-agent.ps1; do
+        openssl dgst -sha256 -sign "$KEYF" -out "$WORK/agent.sig" "$A"
+        base64 -w0 "$WORK/agent.sig" > "$A.sig"
+        # Gegenprobe mit dem im Agent eingebauten öffentlichen Schlüssel – falscher Schlüssel = Abbruch
+        python3 "$HERE/check_agent_sig.py" "$A" "$A.sig"
+    done
+    rm -f "$KEYF" "$WORK/agent.sig"
+elif [ "${REQUIRE_AGENT_SIGNATURE:-0}" = "1" ]; then
+    echo "FEHLER: AGENT_SIGNING_KEY fehlt – ohne Signatur aktualisieren sich die Agents nicht."; exit 1
+else
+    echo "    (Agents unsigniert – Selbstupdate bietet diese Version nicht an)"
+fi
 cp -r "$HERE/ui" "$PKG/ui"
 rm -f "$PKG/ui/app.json"
 chmod 755 "$PKG/ui/app.cgi"

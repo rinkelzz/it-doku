@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.11.0] – 2026-12-03
+
+### Neu
+- **Erreichbarkeit** unter *Verwaltung → System*: „Direkt im Netzwerk erreichbar (`http://NAS:8780`)“ lässt sich
+  abschalten. Dann geht es nur noch über das DSM-Fenster und den Reverse Proxy von DSM mit `https://` – Passwörter
+  (auch die von DSM-Konten) laufen nie unverschlüsselt durchs Heimnetz. Die App startet nach dem Umschalten selbst neu.
+  Neue Installationen sind nur noch über die NAS selbst erreichbar; bestehende bleiben wie bisher erreichbar,
+  Admins sehen dann einen gelben Hinweis.
+
+### Sicherheit
+- **Signierte Agent-Updates:** Das Release signiert beide Agents (RSA-3072). Agent 1.5 übernimmt ein Selbstupdate
+  nur noch mit gültiger Signatur – auch bei `--insecure`/`-Insecure` oder `--allow-http` kann niemand im Netz ein
+  fremdes „Update“ unterschieben. Bereits installierte Agents holen sich 1.5 einmal auf dem bisherigen Weg.
+- **Schutz vor Clickjacking:** Seiten und API-Antworten dürfen nur noch von der App selbst in einen Rahmen geladen
+  werden (`frame-ancestors 'self'`, `X-Frame-Options`). Das DSM-Fenster läuft über `app.cgi` und ist nicht betroffen.
+- **DSM-Fenster (`app.cgi`):** ändernde Anfragen von fremden Webseiten (`Sec-Fetch-Site`/`Origin`) werden abgelehnt –
+  zusätzlich zum CSRF-Schutz (SynoToken) von DSM.
+
 ## [0.10.4] – 2026-12-03
 
 ### Neu
@@ -318,6 +336,7 @@ Erste Version: das Fundament der IT-Dokumentation (übernommen aus [Zeitmanageme
 - **Port** in der App änderbar, Mailversand über den eigenen SMTP-Server mit Testmail.
 - Neues Symbol (Dokument mit Schloss).
 
+[0.11.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.0
 [0.10.4]: https://github.com/rinkelzz/it-doku/releases/tag/v0.10.4
 [0.5.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.5.0
 [0.4.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.4.0
