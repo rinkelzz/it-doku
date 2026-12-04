@@ -16,6 +16,9 @@ Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versi
 - Ist die IT-Dokumentation nicht erreichbar, endet der stündliche Lauf mit einem Fehler – in der Aufgabenplanung
   sichtbar als Ergebnis ≠ 0, statt still nichts zu tun.
 
+### Behoben
+- `opentelemetry-api` 1.46.0 (heute erschienen) bricht FastAPI – im Paket bleibt bis auf Weiteres 1.45.
+
 ### Hinweis
 - Windows-Rechner mit Agent 1.4/1.5 holen sich 1.6 bei ihrem nächsten (täglichen) Lauf oder Neustart; ab dem Lauf
   danach fragen sie stündlich nach. Agent 1.1/1.2 (ohne Selbstupdate) einmal von Hand neu einrichten.
