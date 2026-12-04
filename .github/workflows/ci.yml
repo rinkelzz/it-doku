@@ -53,6 +53,9 @@ jobs:
       - name: Windows – Einrichten als geplante Aufgabe
         if: runner.os == 'Windows'
         run: python tests/agent_e2e.py powershell.exe -NoProfile -ExecutionPolicy Bypass -File app/agent/itdoku-agent.ps1 -Install -Url "{url}" -Token "{token}" -AllowHttp -SkipUpdateSearch
+      - name: Windows – stündliche Nachfrage und Umstellung alter Aufgaben (Agent 1.6)
+        if: runner.os == 'Windows'
+        run: python tests/agent_e2e.py powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/agent_windows_auto.ps1 -Url "{url}" -Token "{token}"
       - name: Linux/macOS – Bericht senden
         if: runner.os != 'Windows'
         run: python tests/agent_e2e.py --expect-scan python3 app/agent/itdoku-agent.py --run --url "{url}" --token "{token}" --allow-http

@@ -140,13 +140,19 @@ IT-Dokumentation ein Benutzer mit gleichem Namen angelegt ist. Beides lässt sic
 ## Agent für Server und PCs
 
 Für Rechner, die der Netzwerk-Scan nicht sieht (Cloud-Server, Filiale, Homeoffice) oder bei denen mehr als die IP
-interessiert: Ein kleiner Agent schickt **täglich und nach jedem Start** einen Bericht per HTTPS an die
-IT-Dokumentation. Am Server muss **kein Port offen** sein – der Agent meldet sich, nicht umgekehrt.
+interessiert: Ein kleiner Agent fragt **stündlich** nach und schickt **täglich, nach jedem Start und sobald sich am Rechner
+etwas ändert** einen Bericht per HTTPS an die IT-Dokumentation. Am Server muss **kein Port offen** sein – der Agent meldet sich, nicht umgekehrt.
 
 **Windows-Lizenz:** Der Windows-Agent meldet Edition, Kanal, Aktivierung und den Produktschlüssel (aus der Firmware
 oder der Installation) – als Lizenz am Gerät, der Schlüssel verschlüsselt im Tresor. So ist er nach einem
 Festplattentausch griffbereit. Bei digitalen Lizenzen (z. B. Upgrade von Windows 10) gibt es keinen eigenen
 Schlüssel; dort aktiviert sich eine Neuinstallation über die Hardware bzw. das Microsoft-Konto.
+
+**Zeitplan:** Alle Agenten fragen stündlich bei der IT-Dokumentation nach (Windows ab Agent 1.6; ältere Windows-Agents
+liefen nur täglich und stellen ihre geplante Aufgabe beim ersten Lauf von 1.6 selbst um). Ein vollständiger Bericht
+geht raus, wenn der letzte älter als 20 Stunden ist, wenn er in der App angefordert wurde oder wenn sich etwas
+geändert hat (Software, Dienste, Netzwerk, Neustart, Datenträger grob). Die langsame Suche nach Windows-Updates läuft
+nur für einen Bericht.
 
 **Selbstupdate:** Ab Agent 1.3 holen sich die Agenten neue Versionen selbst von der IT-Dokumentation. Ab Agent 1.5 nur noch mit gültiger **Signatur** des Releases (RSA-3072, der öffentliche Schlüssel steckt im Agent) – auch mit `--insecure`/`-Insecure` oder über `http://` kann niemand im Netz ein fremdes „Update“ unterschieben.
 

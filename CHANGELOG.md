@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.12.0] – 2026-12-04
+
+### Neu
+- **Windows-Agent 1.6 fragt stündlich nach** – wie die Agents für Linux, macOS und Synology. Bisher lief er nur
+  einmal am Tag und nach dem Start; ein Update, „Bericht anfordern“ oder eine Änderung am Rechner kam deshalb oft erst
+  am nächsten Tag an. Ein vollständiger Bericht geht weiterhin nur raus, wenn er fällig ist (nach 20 Stunden),
+  angefordert wurde oder sich etwas geändert hat (Software, Dienste mit Autostart, Netzwerk, Neustart, Datenträger
+  grob); die langsame Suche nach Windows-Updates läuft nur dafür.
+- **Geplante Aufgabe stellt sich selbst um:** Ein Selbstupdate tauscht nur die Skriptdatei. Agent 1.6 ändert deshalb
+  beim ersten Lauf die Aufgabe „ITDoku Agent“ auf „stündlich + beim Start“ – kein Rechner muss angefasst werden.
+- Nach einem Selbstupdate macht der Windows-Agent gleich mit der neuen Version weiter (bisher erst beim nächsten Lauf).
+- Ist die IT-Dokumentation nicht erreichbar, endet der stündliche Lauf mit einem Fehler – in der Aufgabenplanung
+  sichtbar als Ergebnis ≠ 0, statt still nichts zu tun.
+
+### Hinweis
+- Windows-Rechner mit Agent 1.4/1.5 holen sich 1.6 bei ihrem nächsten (täglichen) Lauf oder Neustart; ab dem Lauf
+  danach fragen sie stündlich nach. Agent 1.1/1.2 (ohne Selbstupdate) einmal von Hand neu einrichten.
+
 ## [0.11.1] – 2026-12-04
 
 ### Behoben
@@ -344,6 +362,7 @@ Erste Version: das Fundament der IT-Dokumentation (übernommen aus [Zeitmanageme
 - **Port** in der App änderbar, Mailversand über den eigenen SMTP-Server mit Testmail.
 - Neues Symbol (Dokument mit Schloss).
 
+[0.12.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.12.0
 [0.11.1]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.1
 [0.11.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.0
 [0.10.4]: https://github.com/rinkelzz/it-doku/releases/tag/v0.10.4

@@ -9,10 +9,13 @@
   Einrichten (als Administrator):
     powershell -ExecutionPolicy Bypass -File itdoku-agent.ps1 -Install -Url https://doku.example.de -Token itd_...
   Einmal melden:   powershell -ExecutionPolicy Bypass -File "C:\ProgramData\ITDoku\itdoku-agent.ps1" -Run
+  Nachfragen:      powershell -ExecutionPolicy Bypass -File "C:\ProgramData\ITDoku\itdoku-agent.ps1" -Auto
+                   (das macht die geplante Aufgabe stündlich: Bericht nur, wenn fällig, angefordert oder etwas geändert)
   Nur ansehen:     powershell -ExecutionPolicy Bypass -File itdoku-agent.ps1 -Print
   Entfernen:       powershell -ExecutionPolicy Bypass -File "C:\ProgramData\ITDoku\itdoku-agent.ps1" -Uninstall
 
-  Geplante Aufgabe „ITDoku Agent“ als SYSTEM: täglich und 2 Minuten nach dem Start.
+  Geplante Aufgabe „ITDoku Agent“ als SYSTEM: stündliche Nachfrage und 2 Minuten nach dem Start.
+  Ältere Agents (täglicher Zeitplan) stellen die Aufgabe beim ersten Lauf von 1.6 selbst um.
   Konfiguration: C:\ProgramData\ITDoku\config.json (nur SYSTEM und Administratoren).
 #>
 [CmdletBinding()]
@@ -20,6 +23,7 @@ param(
   [switch]$Install,
   [switch]$Uninstall,
   [switch]$Run,
+  [switch]$Auto,
   [switch]$Print,
   [string]$Url,
   [string]$Token,
@@ -34,7 +38,7 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
   $machine = [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')
   if ($machine) { $env:PSModulePath = "$env:ProgramFiles\WindowsPowerShell\Modules;$machine" }
 }
-$AgentVersion = '1.5'
+$AgentVersion = '1.6'
 # Öffentlicher Schlüssel (RSA-3072, Modulus Base64), mit dem die Releases der IT-Dokumentation den Agent signieren.
 # Ein Selbstupdate wird nur übernommen, wenn die Signatur dazu passt – auch mit -Insecure.
 $UpdateKeyModulus = 'kDh7eNG+VPx78+2DG4duzUIRMeJnA1OB/pSBzuI3XD1owe7vJXnLMTMopzHyqWDwAftx2nswI/MNRYShjAnFRPyY0Fq7iuX5Mg+A1vXhxKdqDTN4kXyIFl8rTyBcdfHlFNj/2WzwV/R2RZvlCNyte4HwthMbtZC+PvLIcTFunmQFSBgMBBb4VjK8p2fDI52y/EqZLO7n978kGmPWSUB6vL7I6exuIsgozDlduqjaOaGbxSVQt41BjPt8ndj6cG5tJcvKgEns18TvPZSdhEsbVx5mqlw9eRMiML3tUYDUGodq2D3JLo/dDs5h7FDCgc9iUQ/f8ejQAJ+O5ll/ZPBw77vZ/Y/i/8SpTqsEPpaaP6TrClTeQ0YMsHIRIwSx4pMZB7f/eRX4XgYnJEhelNjm44TG9L1wfva5haQJWHWPby/vWNh12yTb3nnAX+7OWLwBC5UUZwhFUYCmGbihlV/+mTvE96cAAydD48fTaQ+X6caKY33aR+kZ5GU3Ge5YZmQV'
@@ -42,6 +46,8 @@ $Dir = Join-Path $env:ProgramData 'ITDoku'
 $ConfFile = Join-Path $Dir 'config.json'
 $ScriptFile = Join-Path $Dir 'itdoku-agent.ps1'
 $TaskName = 'ITDoku Agent'
+$StateFile = Join-Path $Dir 'state.txt'
+$DueHours = 20  # wie die IT-Dokumentation: Bericht spätestens nach 20 Stunden
 
 function Part([scriptblock]$Block, $Default) {
   # Ein kaputter Teil darf den Bericht nicht verhindern
@@ -337,26 +343,103 @@ function Update-Self($Conf, $Cfg) {
   # Neuere Version nur von der eigenen IT-Dokumentation, nur mit gültiger Signatur (Release-Schlüssel), nur die installierte Datei
   $info = $null
   if ($Cfg -and $Cfg.update) { $info = $Cfg.update.'itdoku-agent.ps1' }
-  if (-not $info -or -not $info.version) { return }
-  try { if ([version]$info.version -le [version]$AgentVersion) { return } } catch { return }
-  if (-not $PSCommandPath -or ((Resolve-Path $PSCommandPath).Path -ne $ScriptFile)) { return }
+  if ($env:ITDOKU_AGENT_RESTARTED) { return $false }  # gerade erst aktualisiert
+  if (-not $info -or -not $info.version) { return $false }
+  try { if ([version]$info.version -le [version]$AgentVersion) { return $false } } catch { return $false }
+  if (-not $PSCommandPath -or ((Resolve-Path $PSCommandPath).Path -ne $ScriptFile)) { return $false }
   $tmp = "$ScriptFile.new"
   $p = @{ Uri = "$($Conf.url)$($info.path)"; OutFile = $tmp; TimeoutSec = 60; UserAgent = "itdoku-agent/$AgentVersion" }
   if ($PSVersionTable.PSVersion.Major -lt 6) { $p.UseBasicParsing = $true } elseif ($Conf.insecure) { $p.SkipCertificateCheck = $true }
-  try { Invoke-WebRequest @p } catch { Write-Warning "Update nicht geladen: $($_.Exception.Message)"; return }
+  try { Invoke-WebRequest @p } catch { Write-Warning "Update nicht geladen: $($_.Exception.Message)"; return $false }
   $hash = (Get-FileHash -Algorithm SHA256 -Path $tmp).Hash.ToLower()
   if ($hash -ne "$($info.sha256)".ToLower()) {
     Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
     Write-Warning 'Update verworfen: Prüfsumme passt nicht.'
-    return
+    return $false
   }
   if (-not (Test-UpdateSignature ([IO.File]::ReadAllBytes($tmp)) "$($info.sig)")) {
     Remove-Item -Path $tmp -Force -ErrorAction SilentlyContinue
     Write-Warning 'Update verworfen: Signatur fehlt oder passt nicht.'
-    return
+    return $false
   }
   Move-Item -Path $tmp -Destination $ScriptFile -Force
-  Write-Host "Agent aktualisiert: $AgentVersion -> $($info.version) (gilt ab dem nächsten Lauf)"
+  Write-Host "Agent aktualisiert: $AgentVersion -> $($info.version)"
+  return $true
+}
+
+function Get-Fingerprint {
+  # Was sich „wirklich“ ändert (ohne die langsame Suche nach Windows-Updates): System, Hardware, Neustart, Platten grob
+  # (5 %-Stufen), Software, Dienste mit Starttyp „Automatisch“, Netz, Fernwartung, „Neustart nötig“.
+  # Ändert sich davon etwas, schickt die stündliche Nachfrage sofort einen Bericht – nicht erst nach 20 Stunden.
+  $os = Part { Get-OsInfo } @{}
+  $hw = Part { Get-HwInfo } @{}
+  $boot = Part { IsoUtc (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } ''
+  $reboot = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+            (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+  $lines = @("os=$($os.name)|$($os.version)|$($os.build)", "hw=$($hw.serial)|$($hw.cpu)|$($hw.ram_mb)", "boot=$boot", "reboot=$reboot")
+  $lines += @((Part { Get-Disks } @()) | ForEach-Object {
+    $total = [math]::Max([double]$_.total_gb, 1)
+    "disk=$($_.mount)|$([math]::Round($_.total_gb))|$([math]::Floor(100 * $_.free_gb / $total / 5))"
+  })
+  $lines += @((Part { Get-Software } @()) | ForEach-Object { "sw=$($_.name)|$($_.version)" } | Sort-Object)
+  $lines += @((Part { Get-Services } @()) | Where-Object { $_.start -eq 'auto' } | ForEach-Object { "svc=$($_.name)|$($_.state)" } | Sort-Object)
+  $lines += @((Part { Get-Net } @{ interfaces = @() }).interfaces | ForEach-Object { "net=$($_.name)|$(@($_.ipv4) -join ',')" } | Sort-Object)
+  $lines += @((Part { Get-RemoteTools } @()) | ForEach-Object { "remote=$($_.tool)|$($_.id)" } | Sort-Object)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))
+  ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+}
+
+function Read-State {
+  if (Test-Path -LiteralPath $StateFile) { return "$(Get-Content -LiteralPath $StateFile -Raw)".Trim() }
+  ''
+}
+
+function Save-State([string]$Fingerprint) {
+  if (-not (Test-Path -LiteralPath $Dir)) { return }
+  try { Set-Content -LiteralPath $StateFile -Value $Fingerprint -Encoding ASCII } catch { }
+}
+
+function Test-ReportDue($Cfg) {
+  # Die IT-Dokumentation sagt, ob ein Bericht fällig oder angefordert ist; ohne Antwort selbst nach 20 Stunden
+  if ($Cfg -and ($Cfg.PSObject.Properties.Name -contains 'report_due')) { return [bool]$Cfg.report_due }
+  if (-not (Test-Path -LiteralPath $StateFile)) { return $true }
+  ((Get-Date) - (Get-Item -LiteralPath $StateFile).LastWriteTime).TotalHours -ge $DueHours
+}
+
+function Register-AgentTask {
+  # Stündlich nachfragen (zufällige Minute, damit nicht alle Rechner gleichzeitig kommen) und 2 Minuten nach dem Start
+  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptFile`" -Auto"
+  $hourly = New-ScheduledTaskTrigger -Once -At ([datetime]::Today.AddMinutes((Get-Random -Maximum 60))) -RepetitionInterval (New-TimeSpan -Hours 1)
+  $boot = New-ScheduledTaskTrigger -AtStartup
+  $boot.Delay = 'PT2M'
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($hourly, $boot) -Settings $settings -Principal $principal -Force | Out-Null
+}
+
+function Update-AgentTask {
+  # Mit älteren Agents eingerichtet (täglich, -Run): einmal auf stündliche Nachfrage umstellen.
+  # Das Selbstupdate tauscht nur die Skriptdatei – die geplante Aufgabe muss der Agent selbst anpassen.
+  if (-not $PSCommandPath -or ((Resolve-Path $PSCommandPath).Path -ne $ScriptFile)) { return }
+  try {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    if ("$($task.Actions[0].Arguments)" -match '\s-Auto\b') { return }
+    Register-AgentTask
+    Write-Host 'Geplante Aufgabe umgestellt: stündliche Nachfrage und beim Start.'
+  } catch {
+    Write-Warning "Geplante Aufgabe nicht umgestellt: $($_.Exception.Message)"
+  }
+}
+
+function Restart-Updated([string]$Mode) {
+  # Nach einem Selbstupdate gleich mit der neuen Version weitermachen (nur einmal)
+  if ($env:ITDOKU_AGENT_RESTARTED) { return }
+  $env:ITDOKU_AGENT_RESTARTED = '1'
+  $a = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $ScriptFile, $Mode)
+  if ($SkipUpdateSearch) { $a += '-SkipUpdateSearch' }
+  & powershell.exe @a
+  exit $LASTEXITCODE
 }
 
 function Read-Conf {
@@ -380,17 +463,12 @@ function Install-Agent {
   (Get-Item -LiteralPath $Dir).SetAccessControl($acl)
   $conf | ConvertTo-Json | Set-Content -Path $ConfFile -Encoding UTF8
   if ($PSCommandPath -and ((Resolve-Path $PSCommandPath).Path -ne $ScriptFile)) { Copy-Item -Path $PSCommandPath -Destination $ScriptFile -Force }
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptFile`" -Run"
-  $daily = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddHours(9).AddMinutes((Get-Random -Maximum 480)))
-  $boot = New-ScheduledTaskTrigger -AtStartup
-  $boot.Delay = 'PT2M'
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
-  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($daily, $boot) -Settings $settings -Principal $principal -Force | Out-Null
-  Write-Host "Eingerichtet: geplante Aufgabe '$TaskName' (täglich und nach dem Start)."
+  Register-AgentTask
+  Write-Host "Eingerichtet: geplante Aufgabe '$TaskName' (stündliche Nachfrage, Bericht täglich, bei Änderungen und nach dem Start)."
   Write-Host 'Erster Bericht wird gesammelt – die Suche nach Windows-Updates kann ein paar Minuten dauern …'
   $cfg = Get-AgentConfig $conf
   $res = Send-Report $conf (Get-Report -WithKey ([bool]($cfg -and $cfg.want_windows_key)))
+  Save-State (Get-Fingerprint)
   $neu = ''
   if ($res.created) { $neu = ' (neu angelegt)' }
   Write-Host "Erster Bericht gesendet – Gerät #$($res.device_id) in der IT-Dokumentation$neu."
@@ -412,9 +490,28 @@ if ($Print) {
 } elseif ($Run) {
   if ($Url -and $Token) { $conf = @{ url = (Test-AgentUrl $Url); token = $Token.Trim(); insecure = [bool]$Insecure } } else { $conf = Read-Conf }
   $cfg = Get-AgentConfig $conf
-  Update-Self $conf $cfg
+  if ((Update-Self $conf $cfg) -and -not $Url) { Restart-Updated '-Run' }
+  Update-AgentTask
+  $fp = Get-Fingerprint
   $res = Send-Report $conf (Get-Report -WithKey ([bool]($cfg -and $cfg.want_windows_key)))
+  if (-not $Url) { Save-State $fp }
   Write-Host "Bericht gesendet (Gerät #$($res.device_id))."
+} elseif ($Auto) {
+  # Stündlicher Lauf: nachfragen, was fällig ist, und nur das erledigen
+  $conf = Read-Conf
+  $cfg = Get-AgentConfig $conf
+  # Nicht erreichbar: Fehler melden (Ergebnis der geplanten Aufgabe ≠ 0) statt still „nichts zu tun“
+  if ($null -eq $cfg) { throw "IT-Dokumentation nicht erreichbar ($($conf.url)) – Nachfrage fehlgeschlagen." }
+  if (Update-Self $conf $cfg) { Restart-Updated '-Auto' }
+  Update-AgentTask
+  $fp = Get-Fingerprint
+  if ((Test-ReportDue $cfg) -or ($fp -ne (Read-State))) {
+    $res = Send-Report $conf (Get-Report -WithKey ([bool]($cfg -and $cfg.want_windows_key)))
+    Save-State $fp
+    Write-Host "Bericht gesendet (Gerät #$($res.device_id))."
+  } else {
+    Write-Host 'Nichts geändert, Bericht nicht fällig.'
+  }
 } else {
   Get-Help $PSCommandPath -Detailed
 }

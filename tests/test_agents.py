@@ -315,3 +315,24 @@ def test_config_takes_agent_version_from_user_agent(admin):
     # falscher Schlüssel ändert nichts
     assert c.get("/api/agent/v1/config", headers={"Authorization": "Bearer itd_falsch", "User-Agent": "itdoku-agent/9.9"}).status_code == 401
     assert admin.get("/api/v1/agents").json()["agents"][0]["agent_version"] == "1.5"
+
+
+def test_windows_agent_hourly_schedule():
+    """Agent 1.6: stündliche Nachfrage wie Linux, Aufgabe stellt sich selbst um, Update-Suche nur für den Bericht."""
+    import re as _re
+    ps = (ROOT / "app/agent/itdoku-agent.ps1").read_text(encoding="utf-8-sig")
+    assert _re.search(r"^\$AgentVersion = '1\.6'", ps, _re.M)
+    reg = ps[ps.index("function Register-AgentTask"):ps.index("function Update-AgentTask")]
+    assert "-RepetitionInterval (New-TimeSpan -Hours 1)" in reg and "-AtStartup" in reg and '-Auto"' in reg
+    assert "-MultipleInstances IgnoreNew" in reg
+    install = ps[ps.index("function Install-Agent"):ps.index("function Uninstall-Agent")]
+    assert "Register-AgentTask" in install and "New-ScheduledTaskTrigger -Daily" not in install
+    main = ps[ps.index("if ($Print) {"):]
+    run, auto = main[main.index("} elseif ($Run) {"):main.index("} elseif ($Auto) {")], main[main.index("} elseif ($Auto) {"):]
+    assert "Update-AgentTask" in run and "Update-AgentTask" in auto  # alte Aufgaben (-Run, täglich) werden umgestellt
+    assert "Test-ReportDue" in auto and "Read-State" in auto
+    fp = ps[ps.index("function Get-Fingerprint"):ps.index("function Read-State")]
+    assert "Get-Updates" not in fp and "Get-WindowsLicense" not in fp  # stündlich nichts Langsames, kein Schlüssel
+    assert "$DueHours = 20" in ps and agents.DUE_HOURS == 20
+    upd = ps[ps.index("function Update-Self"):ps.index("function Get-Fingerprint")]
+    assert "Test-UpdateSignature" in upd and "ITDOKU_AGENT_RESTARTED" in upd  # Neustart nach Update höchstens einmal
