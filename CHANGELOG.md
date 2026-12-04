@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.11.1] – 2026-12-04
+
+### Behoben
+- **Agentenliste zeigt nach dem Selbstupdate die alte Version:** Ein Agent, der sich selbst aktualisiert hat, schickt
+  seinen nächsten Bericht erst, wenn er fällig ist (einmal am Tag) – bis dahin stand in der Liste noch z. B.
+  „Agent 1.4 → 1.5“, obwohl schon 1.5 lief. Die IT-Dokumentation übernimmt die Version jetzt schon bei der
+  stündlichen Nachfrage (Kennung `itdoku-agent/x.y`). Gilt auch für alle bereits installierten Agents.
+
 ## [0.11.0] – 2026-12-03
 
 ### Neu
@@ -336,6 +344,7 @@ Erste Version: das Fundament der IT-Dokumentation (übernommen aus [Zeitmanageme
 - **Port** in der App änderbar, Mailversand über den eigenen SMTP-Server mit Testmail.
 - Neues Symbol (Dokument mit Schloss).
 
+[0.11.1]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.1
 [0.11.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.0
 [0.10.4]: https://github.com/rinkelzz/it-doku/releases/tag/v0.10.4
 [0.5.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.5.0

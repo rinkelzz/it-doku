@@ -78,11 +78,25 @@ def _auth_agent(request: Request, conn) -> sqlite3.Row:
     return agent
 
 
+_UA_VERSION = re.compile(r"^itdoku-agent/(\d{1,4}(?:\.\d{1,4}){0,3})(?:\s|$)")
+
+
+def agent_version_from_ua(ua: str) -> str:
+    """„itdoku-agent/1.5“ → „1.5“; alles andere (Browser, fremde Angaben) → leer."""
+    m = _UA_VERSION.match(ua or "")
+    return m.group(1) if m else ""
+
+
 @router.get("/api/agent/v1/config", include_in_schema=False)
 def agent_config(request: Request, conn: sqlite3.Connection = Depends(get_db)):
     """Der Agent fragt stündlich: Bericht fällig? Welche Netze soll er scannen?"""
     agent = _auth_agent(request, conn)
     conn.execute("UPDATE agents SET last_contact_at = ? WHERE id = ?", (now_utc_str(), agent["id"]))
+    # Version schon bei der Nachfrage übernehmen: Nach einem Selbstupdate schickt der Agent erst mit dem nächsten
+    # fälligen Bericht wieder alles – bis dahin stand in der Liste sonst noch die alte Version.
+    version = agent_version_from_ua(request.headers.get("user-agent", ""))
+    if version and version != agent["agent_version"]:
+        conn.execute("UPDATE agents SET agent_version = ? WHERE id = ?", (version, agent["id"]))
     from .. import netscan
     out = {"report_due": agents.report_due(agent), "scan": agents.scan_due(conn, agent),
            "quick_ports": netscan.QUICK_PORTS, "ports": netscan.ALL_PORTS, "max_hosts": netscan.MAX_HOSTS,

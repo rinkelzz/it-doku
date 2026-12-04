@@ -293,3 +293,25 @@ def test_agent_fingerprint_ignores_small_disk_changes():
     assert m.fingerprint(a) == m.fingerprint(b)
     b["updates"]["pending"] = 0  # Updates eingespielt → sofort melden
     assert m.fingerprint(a) != m.fingerprint(b)
+
+
+def test_config_takes_agent_version_from_user_agent(admin):
+    """Nach einem Selbstupdate zeigt die Liste die neue Version schon nach der nächsten Nachfrage, nicht erst beim Bericht."""
+    from app.routers.agents import agent_version_from_ua
+    assert agent_version_from_ua("itdoku-agent/1.5") == "1.5"
+    assert agent_version_from_ua("itdoku-agent/1.5 extra") == "1.5"
+    for bad in ("", "Mozilla/5.0", "itdoku-agent/", "itdoku-agent/1.5<script>", "x itdoku-agent/1.5", "itdoku-agent/" + "1" * 30):
+        assert agent_version_from_ua(bad) == "", bad
+    r = admin.post("/api/v1/agents", json={"name": "srv"}).json()
+    send(r["token"])  # Bericht mit Agent 1.0
+    c = TestClient(app)
+    h = {"Authorization": "Bearer " + r["token"]}
+    assert admin.get("/api/v1/agents").json()["agents"][0]["agent_version"] == "1.0"
+    c.get("/api/agent/v1/config", headers={**h, "User-Agent": "itdoku-agent/1.5"})
+    assert admin.get("/api/v1/agents").json()["agents"][0]["agent_version"] == "1.5"
+    # unbrauchbare Angabe ändert nichts
+    c.get("/api/agent/v1/config", headers={**h, "User-Agent": "Mozilla/5.0"})
+    assert admin.get("/api/v1/agents").json()["agents"][0]["agent_version"] == "1.5"
+    # falscher Schlüssel ändert nichts
+    assert c.get("/api/agent/v1/config", headers={"Authorization": "Bearer itd_falsch", "User-Agent": "itdoku-agent/9.9"}).status_code == 401
+    assert admin.get("/api/v1/agents").json()["agents"][0]["agent_version"] == "1.5"
