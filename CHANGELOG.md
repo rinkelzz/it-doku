@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.13.0] – 2026-12-05
+
+### Neu
+- **🐞 Problem melden**: öffnet ein GitHub-Issue, in dem App-, DSM- und Python-Version sowie das Design schon
+  eingetragen sind. Neue Issue-Vorlagen „Fehler melden“ und „Idee oder Wunsch“ mit Hinweis, keine persönlichen
+  Daten einzutragen; Kunden werden aufs Support-Portal verwiesen.
+
 ## [0.12.0] – 2026-12-04
 
 ### Neu
@@ -365,6 +372,7 @@ Erste Version: das Fundament der IT-Dokumentation (übernommen aus [Zeitmanageme
 - **Port** in der App änderbar, Mailversand über den eigenen SMTP-Server mit Testmail.
 - Neues Symbol (Dokument mit Schloss).
 
+[0.13.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.13.0
 [0.12.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.12.0
 [0.11.1]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.1
 [0.11.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.0
