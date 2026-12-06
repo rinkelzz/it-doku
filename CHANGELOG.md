@@ -2,6 +2,13 @@
 
 Alle nennenswerten Änderungen an diesem Projekt. Versionen nach [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.13.1] – 2026-12-06
+
+### Behoben
+- Fehlermeldungen beim Versand (z. B. Testmail) kamen nur als „Fehler 502“ an: der Webserver von DSM ersetzt
+  5xx-Antworten durch eine eigene Seite. Solche Fehler kommen jetzt als 400 mit dem echten Grund
+  (z. B. „Anmeldung am Mailserver fehlgeschlagen“).
+
 ## [0.13.0] – 2026-12-05
 
 ### Neu
@@ -372,6 +379,7 @@ Erste Version: das Fundament der IT-Dokumentation (übernommen aus [Zeitmanageme
 - **Port** in der App änderbar, Mailversand über den eigenen SMTP-Server mit Testmail.
 - Neues Symbol (Dokument mit Schloss).
 
+[0.13.1]: https://github.com/rinkelzz/it-doku/releases/tag/v0.13.1
 [0.13.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.13.0
 [0.12.0]: https://github.com/rinkelzz/it-doku/releases/tag/v0.12.0
 [0.11.1]: https://github.com/rinkelzz/it-doku/releases/tag/v0.11.1

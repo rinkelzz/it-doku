@@ -224,7 +224,7 @@ def mail_test(data: MailTestIn, admin=Depends(admin_user), conn: sqlite3.Connect
         send_mail(conn, data.to.strip(), "IT-Dokumentation: Testmail",
                   "Hallo,\n\nder Mailversand der IT-Dokumentation funktioniert.\n")
     except MailError as e:
-        raise HTTPException(502 if smtp_config(conn)["host"] else 400, str(e))
+        raise HTTPException(400, str(e))
     audit(conn, admin["id"], "mail_test", "", data.to)
     return {"ok": True, "message": f"Testmail an {data.to.strip()} verschickt"}
 
@@ -429,7 +429,7 @@ def send_deadlines_now(admin=Depends(admin_user), conn: sqlite3.Connection = Dep
     try:
         r = deadlines.send_digest(conn, force=True)
     except MailError as e:
-        raise HTTPException(502 if smtp_config(conn)["host"] else 400, str(e))
+        raise HTTPException(400, str(e))
     if r["status"] == "empty":
         return {"ok": True, "message": "Gerade ist nichts fällig – es wurde keine Mail verschickt."}
     msg = f"Sammel-Mail mit {r['count']} Fristen verschickt"
